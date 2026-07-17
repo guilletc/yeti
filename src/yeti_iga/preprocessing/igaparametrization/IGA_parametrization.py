@@ -23,6 +23,7 @@ Analysis.
 
 import numpy as np
 from scipy import sparse as sp
+from mpi4py import MPI
 
 from ...DOF import getinddof
 from ...postprocessing.postproc import generate_vtk, generate_vtk_wsol
@@ -51,24 +52,36 @@ class IGAparametrization:
             DESCRIPTION.
 
         """
+        comm = MPI.COMM_WORLD
+        rank = comm.Get_rank()
         if filename is not None:
-            # *read files
-            # - NB file
-            nbfile = NBfile(filename.strip()+'.NB')
-            geometricSettings = nbfile.getGeoInfos()
-            # - INP file
-            inpfile = INPfile()
-            inpfile.read(filename=filename+'.inp', format='ABAQUS')
-            mechanicalSettings = []
-            mechanicalSettings.append(inpfile.get_parameters())             # [0]
-            mechanicalSettings.append(inpfile.get_bc())                     # [1]
-            mechanicalSettings.append(inpfile.get_load())                   # [2]
-            mechanicalSettings.append(inpfile.get_nodes())                  # [3]
-            mechanicalSettings.append(inpfile.get_ien())                    # [4]
-            mechanicalSettings.append(inpfile.get_material_properties())    # [5]
-            mechanicalSettings.append(inpfile.get_properties())             # [6]
-            mechanicalSettings.append(inpfile.get_tables())                 # [7]
-            mechanicalSettings.append(inpfile._get_shapeparametrization())
+
+            if rank == 0:
+                # Read files only once
+                nbfile = NBfile(filename.strip() + ".NB")
+                geometricSettings = nbfile.getGeoInfos()
+
+                inpfile = INPfile()
+                inpfile.read(filename=filename + ".inp", format="ABAQUS")
+
+                mechanicalSettings = [
+                    inpfile.get_parameters(),
+                    inpfile.get_bc(),
+                    inpfile.get_load(),
+                    inpfile.get_nodes(),
+                    inpfile.get_ien(),
+                    inpfile.get_material_properties(),
+                    inpfile.get_properties(),
+                    inpfile.get_tables(),
+                    inpfile._get_shapeparametrization(),
+                ]
+            else:
+                geometricSettings = None
+                mechanicalSettings = None
+
+            geometricSettings = comm.bcast(geometricSettings, root=0)
+            mechanicalSettings = comm.bcast(mechanicalSettings, root=0)
+
         elif not mechanicalSettings:
             return
         elif not geometricSettings:
